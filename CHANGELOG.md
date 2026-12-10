@@ -6,6 +6,16 @@ All notable changes to thermview are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-10
+
+### Added
+- Shapes sidebar with persistent rectangle, ellipse and polygon regions, naming,
+  deletion and movement, and current-frame mean, median, min, max and pixel count.
+- Current-frame region readings in Measure and optional shape-scoped video range
+  analysis, including ranked hottest-frame navigation. Regions persist across
+  frames and calibration changes; moving a measured region invalidates its old
+  range results. Shape outlines and names appear in image exports.
+
 ## [0.2.2] - 2026-11-18
 
 ### Added

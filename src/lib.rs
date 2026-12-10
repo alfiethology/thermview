@@ -18,6 +18,8 @@ pub mod overlay;
 pub mod palette;
 pub mod planck;
 pub mod raster;
+pub mod shapes;
+mod shapes_ui;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod startup;
 pub mod timeline;

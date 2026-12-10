@@ -984,3 +984,35 @@ fn previous_hottest_recovers_after_twenty_one_steps_without_restarting_or_changi
     )
     .unwrap();
 }
+
+#[test]
+fn shapes_persist_across_seek_and_recalibration_and_scope_range_measurements() {
+    use thermview::shapes::Geometry;
+    let video = Video::open(sequence()).unwrap();
+    let mut doc = Doc::from_video(video, "shapes.csq", None).unwrap();
+    doc.shapes.add(Geometry::Rectangle(egui::Rect::from_min_max(
+        egui::pos2(2.0, 1.0),
+        egui::pos2(5.0, 4.0),
+    )));
+    let region = doc.shapes.regions[0].clone();
+    let first = region.geometry.statistics(&doc.image).unwrap();
+    doc.seek(1).unwrap();
+    assert_eq!(doc.shapes.regions[0], region);
+    let second = region.geometry.statistics(&doc.image).unwrap();
+    assert_ne!(first.mean, second.mean);
+    doc.measure_shape = Some(region.id);
+    doc.measurement.mark_start(0);
+    doc.measurement.mark_end(1);
+    doc.measurement.begin_region(2, None, Some(region.clone()));
+    doc.measurement.advance(doc.video.as_ref().unwrap());
+    let result = doc.measurement.result.as_ref().unwrap();
+    assert_eq!(result.frames, 2);
+    assert!((result.mean - (first.mean + second.mean) / 2.0).abs() < 1e-6);
+    assert_eq!(result.region_name.as_deref(), Some("Shape 1"));
+    let mut params = doc.params();
+    params.emissivity = 0.85;
+    doc.set_params(params);
+    assert!(doc.measurement.result.is_none());
+    assert_eq!(doc.shapes.regions[0], region);
+    assert_ne!(region.geometry.statistics(&doc.image).unwrap().mean, second.mean);
+}

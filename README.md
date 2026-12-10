@@ -99,7 +99,7 @@ no longer published. GitHub adds its source ZIP and tar.gz automatically.
 From the folder containing the downloaded `.deb`, run:
 
 ```bash
-sudo apt install ./ThermView-0.2.2-Linux-Debian-Ubuntu-x64.deb
+sudo apt install ./ThermView-0.2.3-Linux-Debian-Ubuntu-x64.deb
 ```
 
 For ARM64, use the corresponding `-ARM64.deb` file. This installs the `thermview` command, an app-menu entry, an icon and CSQ/IRG file associations. Open **ThermView** from the app menu or run:
@@ -121,7 +121,7 @@ From version 0.2.2, the release workflow builds a native Arch Linux x86-64
 package. Download the **Linux-Arch-x64.pkg.tar.zst** asset and install it with:
 
 ```bash
-sudo pacman -U ./ThermView-0.2.2-Linux-Arch-x64.pkg.tar.zst
+sudo pacman -U ./ThermView-0.2.3-Linux-Arch-x64.pkg.tar.zst
 ```
 
 This installs the application-menu entry and `/usr/bin/thermview`. Use the same
@@ -143,7 +143,7 @@ sudo pacman -Syu --needed base-devel rust cmake git pkgconf \
 Then build and install this fork's released version as your normal user:
 
 ```bash
-cargo install --git https://github.com/alfiethology/thermview.git --tag v0.2.2 --locked thermview
+cargo install --git https://github.com/alfiethology/thermview.git --tag v0.2.3 --locked thermview
 export PATH="$HOME/.cargo/bin:$PATH"
 thermview --version
 thermview
@@ -162,7 +162,7 @@ See the [pacman manual](https://man.archlinux.org/man/pacman.8.en) for Arch's pa
 ### Windows
 
 1. Open [this fork's Releases](https://github.com/alfiethology/thermview/releases) and expand **Assets** for the version you want.
-2. Download `ThermView-0.2.2-Windows-11-x64.msi` (not **Source code**). Older releases use `thermview-x86_64-pc-windows-msvc.msi`.
+2. Download `ThermView-0.2.3-Windows-11-x64.msi` (not **Source code**). Older releases use `thermview-x86_64-pc-windows-msvc.msi`.
 3. Double-click it and follow the installer, approving the administrator prompt when requested.
 4. Open **ThermView** from the Start menu.
 
@@ -178,7 +178,7 @@ For the initial `v0.1.8` build, the Windows installer was successfully created i
 Alternatively, from PowerShell in the download folder, open the installer with:
 
 ```powershell
-msiexec.exe /i ".\ThermView-0.2.2-Windows-11-x64.msi"
+msiexec.exe /i ".\ThermView-0.2.3-Windows-11-x64.msi"
 ```
 
 **Opening files:** use **Open** (Ctrl+O) for the standard Windows file dialog, or drag a file into ThermView. **Open folder** in Explorer uses Windows' folder picker. The MSI registers `.csq`, `.irg`, `.seq`, `.img`, `.jpg` and `.jpeg` as supported file types. To double-click-open a file, right-click it → **Open with → Choose another app → ThermView → Always** (wording varies by Windows version). This is a per-file-type Windows preference; installing ThermView does not replace your existing photo viewer or other default apps. Portable copies do not install these associations.
@@ -312,6 +312,38 @@ browsing to the hottest spot. Palette, temperature units, colour window and zoom
 changes preserve the selection. A zoomed view recentres on the selected spot.
 Video **Measure → Next hottest** remains a separate control which ranks frames
 by their maximum temperature.
+
+### Measure drawn shapes
+
+Select **Shapes** in the left activity bar. Drag a **Rectangle** or **Ellipse** on
+the image, or choose **Polygon**, click its vertices and press **Finish polygon**.
+**Escape** cancels an unfinished drawing. Choose **Select / move** to click and
+select a shape or drag it to a new position. Each shape can be renamed or deleted
+in the sidebar; delete and redraw it to change its size or outline.
+
+Each region reports **mean, median, maximum, minimum and valid pixel count** for
+the current frame. Measurements use thermal pixels whose centres fall inside the
+shape, with invalid temperatures excluded. Shapes stay at the same sensor-pixel
+positions when scrubbing, playing or navigating to hottest frames. Their readings
+update with the frame and calibration; colour palettes, units and zoom do not
+change which pixels are sampled. Drawing and moving pause playback. Shapes do
+not track a moving subject. Opening another file clears them; they are not saved
+as an editable project. Their outlines and labels are included in image exports.
+
+In **Measure**, expand **Current-frame shape readings** to inspect all regions
+while navigating frames. For example, draw one region around the eye and another
+around the reference tape, then compare both on each candidate frame. Both use
+the current image calibration settings; shapes do not automatically apply a tape
+offset or separate emissivity settings.
+
+For video analysis, choose a shape in **Region to analyse**, mark the frame range
+and press **Analyse range**. The existing range statistics and hottest/coldest
+navigation then use only pixels inside that region. Choose **Whole image** to
+restore the full-frame analysis. Moving, renaming or deleting a region used by
+range analysis clears its old results; the frame marks remain. Frames with no
+valid readings inside the selected region are listed as skipped. The median is
+reported per current frame; the range's overall mean pools valid pixels from the
+analysed frames.
 
 ### Measure a video range
 

@@ -18,6 +18,7 @@ enum Sidebar {
     Explorer,
     Controls,
     Measure,
+    Shapes,
 }
 
 pub struct App {
@@ -212,6 +213,7 @@ impl App {
             (Sidebar::Explorer, "FILES", "Explorer · Ctrl+Shift+E"),
             (Sidebar::Controls, "LOOK", "Image controls · palette, range and display"),
             (Sidebar::Measure, "MEASURE", "Video range measurements · I / O to mark frames"),
+            (Sidebar::Shapes, "SHAPES", "Draw persistent regions and measure their temperatures"),
         ] {
             let (rect, response) = ui.allocate_exact_size(vec2(52.0, 58.0), Sense::click());
             let on = self.sidebar == Some(panel);
@@ -247,6 +249,14 @@ impl App {
                     stroke,
                     StrokeKind::Inside,
                 );
+            } else if panel == Sidebar::Shapes {
+                p.rect_stroke(
+                    Rect::from_center_size(center, vec2(22.0, 18.0)),
+                    0.0,
+                    stroke,
+                    StrokeKind::Inside,
+                );
+                p.circle_stroke(center, 6.0, stroke);
             } else if panel == Sidebar::Measure {
                 p.line_segment([center + vec2(-11.0, 8.0), center + vec2(11.0, 8.0)], stroke);
                 for (x, height) in [(-7.0, 9.0), (0.0, 20.0), (7.0, 14.0)] {
@@ -286,6 +296,7 @@ impl App {
                 .legend(match self.sidebar {
                     Some(Sidebar::Explorer) => "explorer",
                     Some(Sidebar::Measure) => "measure",
+                    Some(Sidebar::Shapes) => "shapes",
                     _ => "image controls",
                 })
                 .show(ui);
@@ -328,6 +339,15 @@ impl App {
                 egui::ScrollArea::vertical()
                     .id_salt("measure scroll")
                     .show(ui, |ui| self.measure_panel(ui));
+            }
+            Some(Sidebar::Shapes) => {
+                egui::ScrollArea::vertical().id_salt("shapes scroll").show(ui, |ui| {
+                    if let Some(doc) = &mut self.doc {
+                        crate::shapes_ui::panel(ui, doc);
+                    } else {
+                        hint(ui, "open an image or video to draw measurement shapes");
+                    }
+                });
             }
             None => {}
         }
@@ -413,12 +433,39 @@ impl App {
             hint(ui, "open a video to measure a frame range");
             return;
         };
+        if !doc.shapes.regions.is_empty() {
+            ui.collapsing("Current-frame shape readings", |ui| {
+                crate::shapes_ui::readings(ui, doc, false)
+            });
+        }
         let Some(video) = &mut doc.video else {
             hint(ui, "range measurements are available for videos");
             return;
         };
         let mut seek = None;
         let measurement = &mut doc.measurement;
+        if !doc.shapes.regions.is_empty() {
+            let previous_scope = doc.measure_shape;
+            let scope_name = doc
+                .shapes
+                .regions
+                .iter()
+                .find(|r| Some(r.id) == doc.measure_shape)
+                .map(|r| r.name.as_str())
+                .unwrap_or("Whole image");
+            egui::ComboBox::from_label("Region to analyse").selected_text(scope_name).show_ui(
+                ui,
+                |ui| {
+                    ui.selectable_value(&mut doc.measure_shape, None, "Whole image");
+                    for region in &doc.shapes.regions {
+                        ui.selectable_value(&mut doc.measure_shape, Some(region.id), &region.name);
+                    }
+                },
+            );
+            if previous_scope != doc.measure_shape {
+                measurement.invalidate();
+            }
+        }
         section(ui, "selected range", "endpoints included", |ui| {
             ui.horizontal(|ui| {
                 if ui
@@ -506,7 +553,13 @@ impl App {
                     video.playing = false;
                     let params =
                         (doc.image.params != doc.source.params).then_some(doc.image.params);
-                    measurement.begin(video.len(), params);
+                    let region = doc
+                        .shapes
+                        .regions
+                        .iter()
+                        .find(|r| Some(r.id) == doc.measure_shape)
+                        .cloned();
+                    measurement.begin_region(video.len(), params, region);
                     ui.ctx().request_repaint();
                 }
                 if ui
@@ -533,6 +586,9 @@ impl App {
             note(ui, error, FAULT);
         }
         if let Some(result) = &measurement.result {
+            if let Some(name) = &result.region_name {
+                reading(ui, "analysed region", name.as_str());
+            }
             reading(
                 ui,
                 "analysed",
@@ -802,6 +858,7 @@ impl App {
 
     fn plate(&mut self, ui: &mut Ui) {
         let Some(tex) = self.texture(ui.ctx()) else { return };
+        let shapes_active = self.sidebar == Some(Sidebar::Shapes);
         let Some(doc) = &mut self.doc else { return };
         ui.horizontal_wrapped(|ui| {
             hint(ui, "Ctrl+scroll: zoom · wheel: pan · Shift+wheel: sideways");
@@ -861,15 +918,21 @@ impl App {
                     }
                 }
             }
-            if response.dragged() && doc.view.zoom > 1.0 {
+            if !shapes_active && response.dragged() && doc.view.zoom > 1.0 {
                 doc.view.pan(ui.input(|i| i.pointer.delta()), viewport, image_size);
             }
             let rect = doc.view.rect(viewport, image_size);
+            if shapes_active {
+                crate::shapes_ui::input(ui, &response, rect, viewport, doc);
+            }
             let p = ui.painter_at(viewport);
             p.rect_filled(viewport, 0.0, WELL);
             p.image(tex, rect, Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0)), Color32::WHITE);
             p.rect_stroke(rect, 0.0, Stroke::new(1.0, ETCH), StrokeKind::Inside);
             overlay::paint(&p, rect, doc);
+            if shapes_active {
+                crate::shapes_ui::paint_draft(&p, rect, doc);
+            }
             let scale = rect.width() / doc.image.width as f32;
             let pixel = |at: Pos2| {
                 if !rect.contains(at) || !viewport.contains(at) {
@@ -885,7 +948,7 @@ impl App {
                 .and_then(pixel)
                 .map(|(x, y)| (x, y, doc.image.at(x, y).unwrap_or(f32::NAN)));
             if response.hovered() {
-                ui.ctx().set_cursor_icon(if doc.view.zoom > 1.0 {
+                ui.ctx().set_cursor_icon(if !shapes_active && doc.view.zoom > 1.0 {
                     egui::CursorIcon::Grab
                 } else {
                     egui::CursorIcon::Crosshair
@@ -894,7 +957,8 @@ impl App {
             if let (Some(at), Some((_, _, c))) = (response.hover_pos(), self.pointer) {
                 tag(&p, viewport, at, &doc.unit.reading(c));
             }
-            if response.clicked()
+            if !shapes_active
+                && response.clicked()
                 && let Some((x, y)) = response.interact_pointer_pos().and_then(pixel)
             {
                 doc.add_point(x, y);

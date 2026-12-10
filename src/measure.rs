@@ -29,6 +29,7 @@ pub struct Summary {
     pub average_min: f64,
     pub mean: f64,
     pub edited_calibration: bool,
+    pub region_name: Option<String>,
 }
 
 #[derive(Default)]
@@ -47,6 +48,7 @@ struct Job {
     end: usize,
     next: usize,
     params: Option<Params>,
+    region: Option<crate::shapes::Region>,
     hottest: Option<FrameSpot>,
     hottest_frames: Vec<FrameSpot>,
     coldest: Option<FrameSpot>,
@@ -89,6 +91,14 @@ impl Measurement {
         matches!((self.start, self.end), (Some(start), Some(end)) if start <= end)
     }
     pub fn begin(&mut self, frame_count: usize, params: Option<Params>) {
+        self.begin_region(frame_count, params, None);
+    }
+    pub fn begin_region(
+        &mut self,
+        frame_count: usize,
+        params: Option<Params>,
+        region: Option<crate::shapes::Region>,
+    ) {
         self.invalidate();
         let (Some(start), Some(end)) = (self.start, self.end) else {
             self.error = Some("Mark both a start and an end frame.".into());
@@ -105,6 +115,7 @@ impl Measurement {
             end,
             next: start,
             params,
+            region,
             hottest: None,
             hottest_frames: Vec::new(),
             coldest: None,
@@ -154,21 +165,41 @@ impl Measurement {
 impl Job {
     fn push(&mut self, image: &ThermalImage) -> Result<(), Error> {
         let mut count = 0u64;
-        for &value in &image.celsius {
-            if value.is_finite() && value > -273.1 {
-                self.sum += value as f64;
-                count += 1;
+        let mut min: Option<Spot> = None;
+        let mut max: Option<Spot> = None;
+        let all_pixels = image
+            .celsius
+            .iter()
+            .enumerate()
+            .map(|(i, &celsius)| Spot {
+                x: i % image.width.max(1),
+                y: i / image.width.max(1),
+                celsius,
+            })
+            .filter(|s| s.celsius.is_finite() && s.celsius > -273.1);
+        let samples: Box<dyn Iterator<Item = Spot> + '_> = match &self.region {
+            Some(region) => Box::new(region.geometry.samples(image)),
+            None => Box::new(all_pixels),
+        };
+        for spot in samples {
+            self.sum += spot.celsius as f64;
+            count += 1;
+            if min.is_none_or(|p| spot.celsius < p.celsius) {
+                min = Some(spot);
+            }
+            if max.is_none_or(|p| spot.celsius > p.celsius) {
+                max = Some(spot);
             }
         }
         if count == 0 {
             return Err(Error::new(format!(
-                "Frame {} contains no valid temperature readings.",
+                "Frame {} contains no valid temperature readings in the selected region.",
                 self.next + 1
             )));
         }
         self.pixels += count;
-        let max = image.stats.max;
-        let min = image.stats.min;
+        let max = max.unwrap();
+        let min = min.unwrap();
         if self.hottest.is_none_or(|p| max.celsius > p.spot.celsius) {
             self.hottest = Some(FrameSpot { frame: self.next, spot: max });
         }
@@ -198,6 +229,7 @@ impl Job {
             average_min: self.minima / frames as f64,
             mean: self.sum / self.pixels as f64,
             edited_calibration: self.params.is_some(),
+            region_name: self.region.map(|r| r.name),
         }
     }
 }
@@ -208,12 +240,46 @@ mod tests {
     use crate::image::Format;
 
     #[test]
+    fn shape_range_excludes_hot_pixels_outside_the_region_and_ranks_frames() {
+        let mut job = Job {
+            start: 0,
+            end: 1,
+            next: 0,
+            params: None,
+            region: Some(crate::shapes::Region {
+                id: 1,
+                name: "Eye".into(),
+                geometry: crate::shapes::Geometry::Rectangle(egui::Rect::from_min_max(
+                    egui::pos2(0.0, 0.0),
+                    egui::pos2(1.0, 1.0),
+                )),
+            }),
+            hottest: None,
+            hottest_frames: Vec::new(),
+            coldest: None,
+            maxima: 0.0,
+            minima: 0.0,
+            sum: 0.0,
+            pixels: 0,
+        };
+        job.push(&ThermalImage::new(Format::FlirCsq, 2, 1, vec![20.0, 99.0])).unwrap();
+        job.push(&ThermalImage::new(Format::FlirCsq, 2, 1, vec![30.0, 10.0])).unwrap();
+        let result = job.finish();
+        assert_eq!(result.region_name.as_deref(), Some("Eye"));
+        assert_eq!(result.hottest.frame, 1);
+        assert_eq!(result.hottest.spot.celsius, 30.0);
+        assert_eq!(result.coldest.spot.celsius, 20.0);
+        assert_eq!(result.mean, 25.0);
+    }
+
+    #[test]
     fn summaries_distinguish_peak_averages_from_pixel_weighted_mean() {
         let mut job = Job {
             start: 10,
             end: 11,
             next: 10,
             params: None,
+            region: None,
             hottest: None,
             hottest_frames: Vec::new(),
             coldest: None,
@@ -264,6 +330,7 @@ mod tests {
             end: 0,
             next: 0,
             params: None,
+            region: None,
             hottest: None,
             hottest_frames: Vec::new(),
             coldest: None,
@@ -286,6 +353,7 @@ mod tests {
             end: 0,
             next: 0,
             params: None,
+            region: None,
             hottest: None,
             hottest_frames: Vec::new(),
             coldest: None,
@@ -304,6 +372,7 @@ mod tests {
             end: 13,
             next: 10,
             params: None,
+            region: None,
             hottest: None,
             hottest_frames: Vec::new(),
             coldest: None,

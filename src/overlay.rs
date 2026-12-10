@@ -29,6 +29,7 @@ pub enum Corner {
 }
 
 pub fn paint(p: &Painter, rect: Rect, doc: &Doc) {
+    crate::shapes_ui::paint(p, rect, doc);
     let img = &doc.image;
     let factor = rect.width() / img.width.max(1) as f32;
     let fs = doc.label_size;

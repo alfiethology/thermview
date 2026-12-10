@@ -331,3 +331,57 @@ fn next_hottest_spot_reaches_the_eye_in_the_same_frame_and_exports_a_selected_sp
         "view/display changes must preserve selected spot"
     );
 }
+
+#[test]
+fn shapes_draw_move_and_measure_without_adding_spot_points() {
+    let mut h = harness();
+    h.click(h.find("SHAPES").expect("shapes tab").center());
+    let rect = h.thermal_rect().unwrap();
+    let from = rect.min + rect.size() * 0.25;
+    let to = rect.min + rect.size() * 0.55;
+    h.drag(from, to);
+    h.settle();
+    let doc = h.app.doc.as_ref().unwrap();
+    assert_eq!(doc.shapes.regions.len(), 1);
+    assert!(doc.points.is_empty());
+    let original = doc.shapes.regions[0].geometry.clone();
+    let stats = original.statistics(&doc.image).unwrap();
+    assert!(stats.count > 0);
+    assert!(h.find("MEDIAN").is_some(), "shape statistics must be visible");
+    h.click(h.find("Select / move").unwrap().center());
+    let rect = h.thermal_rect().unwrap();
+    let centre = rect.min + rect.size() * 0.4;
+    h.drag(centre, centre + rect.size() * 0.1);
+    h.settle();
+    let doc = h.app.doc.as_ref().unwrap();
+    assert_ne!(doc.shapes.regions[0].geometry, original);
+    assert!(doc.points.is_empty());
+    save(&h, "shapes.png");
+    h.click(h.find("MEASURE").unwrap().center());
+    h.click(h.find("Current-frame shape readings").unwrap().center());
+    h.settle();
+    assert!(h.find("MEDIAN").is_some());
+    assert_eq!(h.app.doc.as_ref().unwrap().shapes.regions.len(), 1);
+}
+
+#[test]
+fn polygon_drawing_and_ellipse_tools_create_distinct_regions() {
+    let mut h = harness();
+    h.click(h.find("SHAPES").unwrap().center());
+    h.click(h.find("Polygon").unwrap().center());
+    let rect = h.thermal_rect().unwrap();
+    h.click(rect.min + rect.size() * egui::vec2(0.2, 0.2));
+    h.click(rect.min + rect.size() * egui::vec2(0.5, 0.2));
+    h.click(rect.min + rect.size() * egui::vec2(0.5, 0.6));
+    assert_eq!(h.app.doc.as_ref().unwrap().shapes.draft.len(), 3);
+    h.click(h.find("Finish polygon").unwrap().center());
+    assert_eq!(h.app.doc.as_ref().unwrap().shapes.regions.len(), 1);
+    h.click(h.find("Ellipse").unwrap().center());
+    let rect = h.thermal_rect().unwrap();
+    h.drag(rect.min + rect.size() * 0.55, rect.min + rect.size() * 0.8);
+    assert_eq!(h.app.doc.as_ref().unwrap().shapes.regions.len(), 2);
+    assert!(matches!(
+        h.app.doc.as_ref().unwrap().shapes.regions[1].geometry,
+        thermview::shapes::Geometry::Ellipse(_)
+    ));
+}
